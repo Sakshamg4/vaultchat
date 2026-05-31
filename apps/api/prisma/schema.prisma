@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  passwordHash   String?
+  displayName    String
+  avatarInitials String   @default("??")
+  defaultTtl     Int?
+  defaultOnetime Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  rooms       Room[]       @relation("RoomCreator")
+  memberships RoomMember[]
+  messages    Message[]
+  files       File[]
+}
+
+model Room {
+  id             String     @id @default(uuid())
+  code           String     @unique @db.VarChar(8)
+  name           String?
+  createdBy      User       @relation("RoomCreator", fields: [createdById], references: [id])
+  createdById    String
+  status         RoomStatus @default(PENDING)
+  maxMembers     Int        @default(10)
+  failedAttempts Int        @default(0)
+  expiresAt      DateTime
+  destroyedAt    DateTime?
+  createdAt      DateTime   @default(now())
+
+  members  RoomMember[]
+  messages Message[]
+  files    File[]
+}
+
+model RoomMember {
+  id        String     @id @default(uuid())
+  room      Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomId    String
+  user      User       @relation(fields: [userId], references: [id])
+  userId    String
+  publicKey String     @db.Text
+  role      MemberRole @default(MEMBER)
+  joinedAt  DateTime   @default(now())
+
+  @@unique([roomId, userId])
+}
+
+model Message {
+  id           String      @id @default(uuid())
+  room         Room        @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomId       String
+  sender       User        @relation(fields: [senderId], references: [id])
+  senderId     String
+  type         MessageType @default(TEXT)
+  ciphertext   String      @db.Text
+  iv           String      @db.VarChar(32)
+  onetime      Boolean     @default(false)
+  ttlSeconds   Int?
+  ttlExpiresAt DateTime?
+  viewedAt     DateTime?
+  createdAt    DateTime    @default(now())
+}
+
+model File {
+  id            String   @id @default(uuid())
+  room          Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomId        String
+  uploader      User     @relation(fields: [uploaderId], references: [id])
+  uploaderId    String
+  storageKey    String
+  encryptedName String
+  encryptedSize String
+  mimeType      String?
+  iv            String   @db.VarChar(32)
+  ttlSeconds    Int?
+  ttlExpiresAt  DateTime?
+  createdAt     DateTime @default(now())
+}
+
+enum RoomStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+}
+
+enum MemberRole {
+  OWNER
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  SECRET
+  FILE
+  ENV
+}
