@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma'
 import { generateRoomCode } from '../lib/roomCode'
 import { requireAuth, AuthRequest } from '../middleware/auth'
 import { joinLimiter, createRoomLimiter } from '../middleware/rateLimit'
+import { asyncHandler } from '../lib/asyncHandler'
 
 const router = Router()
 router.use(requireAuth)
@@ -20,16 +21,16 @@ const roomSelect = {
   },
 }
 
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', asyncHandler(async (req: AuthRequest, res: Response) => {
   const memberships = await prisma.roomMember.findMany({
     where: { userId: req.user!.sub },
     include: { room: { select: roomSelect } },
     orderBy: { joinedAt: 'desc' },
   })
   res.json(memberships.map((m: any) => m.room))
-})
+}))
 
-router.post('/', createRoomLimiter, async (req: AuthRequest, res: Response) => {
+router.post('/', createRoomLimiter, asyncHandler(async (req: AuthRequest, res: Response) => {
   const { name, maxMembers } = z.object({
     name: z.string().max(50).optional(),
     maxMembers: z.number().min(2).max(20).optional(),
@@ -64,9 +65,9 @@ router.post('/', createRoomLimiter, async (req: AuthRequest, res: Response) => {
     select: roomSelect,
   })
   res.status(201).json(room)
-})
+}))
 
-router.post('/join', joinLimiter, async (req: AuthRequest, res: Response) => {
+router.post('/join', joinLimiter, asyncHandler(async (req: AuthRequest, res: Response) => {
   const parsed = z.object({ code: z.string().min(6).max(8).toUpperCase() }).safeParse(req.body)
   if (!parsed.success) { res.status(400).json({ error: 'Invalid code' }); return }
   const { code } = parsed.data
@@ -106,16 +107,16 @@ router.post('/join', joinLimiter, async (req: AuthRequest, res: Response) => {
 
   const full = await prisma.room.findUnique({ where: { id: room.id }, select: roomSelect })
   res.json(full)
-})
+}))
 
-router.get('/:id', async (req: AuthRequest, res: Response) => {
+router.get('/:id', asyncHandler(async (req: AuthRequest, res: Response) => {
   const room = await prisma.room.findUnique({ where: { id: req.params.id }, select: roomSelect })
   if (!room) { res.status(404).json({ error: 'Not found' }); return }
   if (!room.members.some((m: any) => m.user.id === req.user!.sub)) { res.status(403).json({ error: 'Not a member' }); return }
   res.json(room)
-})
+}))
 
-router.get('/:id/messages', async (req: AuthRequest, res: Response) => {
+router.get('/:id/messages', asyncHandler(async (req: AuthRequest, res: Response) => {
   const room = await prisma.room.findUnique({ where: { id: req.params.id }, include: { members: true } })
   if (!room || !room.members.some((m: any) => m.userId === req.user!.sub)) {
     res.status(403).json({ error: 'Forbidden' }); return
@@ -127,9 +128,9 @@ router.get('/:id/messages', async (req: AuthRequest, res: Response) => {
     take: MAX_MSG_PER_ROOM,
   })
   res.json(messages)
-})
+}))
 
-router.delete('/:id', async (req: AuthRequest, res: Response) => {
+router.delete('/:id', asyncHandler(async (req: AuthRequest, res: Response) => {
   const room = await prisma.room.findUnique({ where: { id: req.params.id }, include: { members: true } })
   if (!room) { res.status(404).json({ error: 'Not found' }); return }
   const member = room.members.find((m: any) => m.userId === req.user!.sub)
@@ -137,6 +138,6 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
   await prisma.message.deleteMany({ where: { roomId: room.id } })
   await prisma.room.update({ where: { id: room.id }, data: { destroyedAt: new Date(), status: 'EXPIRED' } })
   res.json({ success: true })
-})
+}))
 
 export default router

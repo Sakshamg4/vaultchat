@@ -33,7 +33,7 @@ export function CreateJoin({ onSuccess }: Props) {
 
   async function joinRoom() {
     if (!token) return router.push('/auth')
-    if (code.length !== 6) { toast('Enter a 6-character code', 'err'); return }
+    if (code.length < 6 || code.length > 8) { toast('Enter a valid 6-8 character code', 'err'); return }
     setLoading(true)
     try {
       const room = await api.rooms.join(code.toUpperCase(), token)
@@ -123,12 +123,12 @@ export function CreateJoin({ onSuccess }: Props) {
       ) : (
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-white/50 mb-2">6-character invite code</label>
-            <input value={code} onChange={e => setCode(e.target.value.toUpperCase().slice(0, 6))}
-              placeholder="A3F9KL" maxLength={6}
+            <label className="block text-xs font-medium text-white/50 mb-2">Invite code (6-8 chars)</label>
+            <input value={code} onChange={e => setCode(e.target.value.toUpperCase().slice(0, 8))}
+              placeholder="A3F9KL22" maxLength={8}
               className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-3 text-2xl font-mono font-bold text-center tracking-[.3em] text-white placeholder:text-white/15 outline-none focus:border-indigo-500/50 transition-all" />
           </div>
-          <Button className="w-full" loading={loading} onClick={joinRoom} size="lg" disabled={code.length !== 6}>
+          <Button className="w-full" loading={loading} onClick={joinRoom} size="lg" disabled={code.length < 6}>
             Join room <ArrowRight className="w-4 h-4" />
           </Button>
           <p className="text-center text-[11px] text-white/25">Or open the invite link your friend sent</p>

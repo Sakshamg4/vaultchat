@@ -1,9 +1,64 @@
+import { useAuthStore } from '@/store/auth'
+
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'
+
+let isRefreshing = false
+let refreshSubscribers: ((token: string) => void)[] = []
+
+function subscribeTokenRefresh(cb: (token: string) => void) {
+  refreshSubscribers.push(cb)
+}
+
+function onRefreshed(token: string) {
+  refreshSubscribers.map(cb => cb(token))
+  refreshSubscribers = []
+}
 
 async function req<T>(path: string, options?: RequestInit, token?: string): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}/api${path}`, { ...options, headers: { ...headers, ...(options?.headers as Record<string,string> || {}) } })
+  const currentToken = token || useAuthStore.getState().token
+  if (currentToken) headers['Authorization'] = `Bearer ${currentToken}`
+  
+  const res = await fetch(`${BASE}/api${path}`, { 
+    ...options, 
+    credentials: 'include',
+    headers: { ...headers, ...(options?.headers as Record<string,string> || {}) } 
+  })
+
+  // Handle 401 Unauthorized - try to refresh token
+  if (res.status === 401 && path !== '/auth/refresh' && path !== '/auth/login' && path !== '/auth/register') {
+    if (!isRefreshing) {
+      isRefreshing = true
+      try {
+        const refreshRes = await fetch(`${BASE}/api/auth/refresh`, { method: 'POST', credentials: 'include' })
+        if (refreshRes.ok) {
+          const { token: newToken } = await refreshRes.json()
+          const user = useAuthStore.getState().user
+          if (user) useAuthStore.getState().setAuth(newToken, user)
+          isRefreshing = false
+          onRefreshed(newToken)
+          return req<T>(path, options, newToken)
+        } else {
+           // Refresh failed - log out
+           useAuthStore.getState().clearAuth()
+        }
+      } catch (e) {
+        isRefreshing = false
+        refreshSubscribers = []
+        throw e
+      } finally {
+        isRefreshing = false
+      }
+    } else {
+      // Wait for refresh to complete
+      return new Promise<T>((resolve) => {
+        subscribeTokenRefresh((newToken) => {
+          resolve(req<T>(path, options, newToken))
+        })
+      })
+    }
+  }
+
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'Request failed')
   return data
@@ -16,6 +71,7 @@ export const api = {
     login: (b: { email: string; password: string }) =>
       req<{ token: string; user: User }>('/auth/login', { method: 'POST', body: JSON.stringify(b) }),
     me: (t: string) => req<User>('/auth/me', {}, t),
+    refresh: () => req<{ token: string }>('/auth/refresh', { method: 'POST', credentials: 'include' }),
   },
   users: {
     updateSettings: (b: { defaultTtl?: number | null; defaultOnetime?: boolean }, t: string) =>

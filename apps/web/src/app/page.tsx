@@ -31,16 +31,18 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [showCreate, setShowCreate] = useState(false)
   const [destroying, setDestroying] = useState<string | null>(null)
-  const { token, user, clearAuth } = useAuthStore()
+  const { token, user, clearAuth, _hasHydrated } = useAuthStore()
   const router = useRouter()
   const { toast } = useToast()
 
-  useEffect(() => { if (!token) router.replace('/auth') }, [token])
+  useEffect(() => { 
+    if (_hasHydrated && !token) router.replace('/auth') 
+  }, [_hasHydrated, token, router])
 
   useEffect(() => {
-    if (!token) return
+    if (!token || !_hasHydrated) return
     api.rooms.list(token).then(r => { setRooms(r); setLoading(false) }).catch(() => setLoading(false))
-  }, [token])
+  }, [token, _hasHydrated])
 
   async function destroyRoom(id: string) {
     if (!token) return
@@ -58,7 +60,13 @@ export default function Home() {
     toast('Invite link copied!', 'ok')
   }
 
-  if (!token || !user) return null
+  if (!_hasHydrated || (!token || !user)) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
 
   const activeRooms = rooms.filter(r => r.status !== 'EXPIRED')
   const expiredRooms = rooms.filter(r => r.status === 'EXPIRED')

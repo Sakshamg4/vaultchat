@@ -12,6 +12,7 @@ export function rateLimit({ max, windowMs, keyFn, message }: RateLimitOptions) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const key = keyFn ? keyFn(req) : `rl:${req.ip}:${req.path}`
     const { allowed, remaining } = await checkRateLimit(key, max, windowMs)
+    // console.log(`[rate-limit] key=${key} allowed=${allowed} remaining=${remaining}`)
     res.setHeader('X-RateLimit-Limit', max)
     res.setHeader('X-RateLimit-Remaining', remaining)
     if (!allowed) {
@@ -23,11 +24,18 @@ export function rateLimit({ max, windowMs, keyFn, message }: RateLimitOptions) {
 }
 
 // Specific limiters
-export const authLimiter = rateLimit({
+export const loginLimiter = rateLimit({
   max: 5,
   windowMs: 15 * 60 * 1000,
-  keyFn: (req) => `auth:${req.ip}`,
-  message: 'Too many attempts. Try again in 15 minutes.',
+  keyFn: (req) => `login:${req.ip}`,
+  message: 'Too many login attempts. Try again in 15 minutes.',
+})
+
+export const registerLimiter = rateLimit({
+  max: 3,
+  windowMs: 60 * 60 * 1000,
+  keyFn: (req) => `reg_ip:${req.ip}`,
+  message: 'Too many registrations from this IP. Try again in 1 hour.',
 })
 
 export const joinLimiter = rateLimit({

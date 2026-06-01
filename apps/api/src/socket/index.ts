@@ -9,7 +9,7 @@ interface AuthSocket extends Socket {
   avatarInitials?: string
 }
 
-const MAX_CIPHERTEXT_BYTES = 512 * 1024   // 512 KB
+const MAX_CIPHERTEXT_BYTES = 1024 * 1024   // 1MB (increased for multi-recipient)
 const MAX_MSGS_PER_ROOM = 1000
 const MAX_MSGS_PER_SEC = 10
 
@@ -28,7 +28,6 @@ export function setupSocket(io: Server) {
   })
 
   io.on('connection', (socket: AuthSocket) => {
-    // Per-socket message rate counter
     let msgCount = 0
     const msgReset = setInterval(() => { msgCount = 0 }, 1000)
     socket.on('disconnect', () => clearInterval(msgReset))
@@ -53,7 +52,6 @@ export function setupSocket(io: Server) {
 
     socket.on('public_key', async ({ roomId, publicKey }: { roomId: string; publicKey: string }) => {
       if (!roomId || !publicKey || typeof publicKey !== 'string') return
-      // Validate public key is a valid hex string (P-256 raw key = 65 bytes = 130 hex chars)
       if (!/^[0-9a-f]{130}$/i.test(publicKey)) {
         return socket.emit('error', { message: 'Invalid public key format' })
       }
@@ -79,35 +77,27 @@ export function setupSocket(io: Server) {
       }
     })
 
-    socket.on('send_message', async ({ roomId, ciphertext, iv, type, onetime, ttlSeconds }: {
-      roomId: string; ciphertext: string; iv: string
+    socket.on('send_message', async ({ roomId, payload, type, onetime, ttlSeconds }: {
+      roomId: string; payload: string; // JSON string of { [recipientId]: { ct, iv } }
       type: string; onetime?: boolean; ttlSeconds?: number
     }) => {
-      // Rate limit: 10 messages per second per socket
       msgCount++
       if (msgCount > MAX_MSGS_PER_SEC) {
         socket.emit('error', { message: 'Sending too fast. Slow down.' })
         return
       }
 
-      // Input validation
-      if (!roomId || !ciphertext || !iv) return
-      if (typeof ciphertext !== 'string' || ciphertext.length > MAX_CIPHERTEXT_BYTES) {
-        socket.emit('error', { message: 'Message too large (max 512KB)' })
-        return
-      }
-      if (!/^[0-9a-f]{24}$/i.test(iv)) {
-        socket.emit('error', { message: 'Invalid IV format' })
+      if (!roomId || !payload) return
+      if (typeof payload !== 'string' || payload.length > MAX_CIPHERTEXT_BYTES) {
+        socket.emit('error', { message: 'Message too large' })
         return
       }
       const validTypes = ['TEXT', 'SECRET', 'ENV', 'FILE']
       if (!validTypes.includes(type)) return
 
-      // Check membership
       const room = await prisma.room.findUnique({ where: { id: roomId }, include: { members: true } })
       if (!room || !room.members.some((m: any) => m.userId === socket.userId)) return
 
-      // Check room message limit
       const msgCount2 = await prisma.message.count({ where: { roomId } })
       if (msgCount2 >= MAX_MSGS_PER_ROOM) {
         socket.emit('error', { message: 'Room message limit reached (1000 max)' })
@@ -118,7 +108,7 @@ export function setupSocket(io: Server) {
       const message = await prisma.message.create({
         data: {
           roomId, senderId: socket.userId!, type: type as any,
-          ciphertext, iv,
+          ciphertext: payload, iv: 'multi', // 'multi' indicates the new format
           onetime: onetime || false,
           ttlSeconds: ttlSeconds || null,
           ttlExpiresAt,

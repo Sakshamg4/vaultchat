@@ -38,37 +38,44 @@ export function ChatView({ room }: Props) {
 
   const peers = room.members.filter(m => m.userId !== user?.id)
   const firstPeer = peers[0]
-  const anyKeyReady = sessionKeys.size > 0
+  const anyKeyReady = Array.from(sessionKeys.keys()).some(id => id !== user?.id)
 
   useEffect(() => {
     if (!token || !anyKeyReady || historyLoaded) return
     api.rooms.messages(room.id, token).then(async msgs => {
-      const sk = sessionKeys.values().next().value
-      if (!sk) { setMessages(msgs.map(m => ({ ...m }))); return }
       const decrypted = await Promise.all(msgs.map(async m => {
         const senderKey = sessionKeys.get(m.senderId)
         if (!senderKey) return { ...m }
-        try { return { ...m, plaintext: await decrypt(senderKey, m.ciphertext, m.iv) } }
+        try { 
+          if (m.iv === 'multi') {
+            const payload = JSON.parse(m.ciphertext)
+            const entry = payload[user?.id || '']
+            if (entry) return { ...m, plaintext: await decrypt(senderKey, entry.ct, entry.iv) }
+          } else {
+            return { ...m, plaintext: await decrypt(senderKey, m.ciphertext, m.iv) }
+          }
+          return { ...m }
+        }
         catch { return { ...m, plaintext: '[Decrypt error]' } }
       }))
       setMessages(decrypted)
       setHistoryLoaded(true)
     }).catch(() => {})
-  }, [token, anyKeyReady, historyLoaded])
+  }, [token, anyKeyReady, historyLoaded, sessionKeys, user?.id, room.id, setMessages])
 
   useEffect(() => {
     msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
 
-  const getFirstPeerId = () => {
-    const ids = Array.from(sessionKeys.keys())
-    return ids[0] || firstPeer?.userId || ''
+  const getTargetPeerId = () => {
+    const ids = Array.from(sessionKeys.keys()).filter(id => id !== user?.id)
+    return ids[0] || ''
   }
 
   async function send() {
     const t = text.trim()
     if (!t || !anyKeyReady || sending) return
-    const peerId = getFirstPeerId()
+    const peerId = getTargetPeerId()
     if (!peerId) return
     setSending(true)
     const isSecret = secretMode || isLikelySecret(t)
@@ -81,7 +88,7 @@ export function ChatView({ room }: Props) {
   }
 
   async function sendEnv(raw: string) {
-    const peerId = getFirstPeerId()
+    const peerId = getTargetPeerId()
     if (!peerId) throw new Error('No peer connected')
     await sendMessage(raw, 'ENV', peerId, { ttlSeconds: ttl || undefined })
   }

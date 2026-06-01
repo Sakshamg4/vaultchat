@@ -2,11 +2,12 @@ import { Router, Response } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { requireAuth, AuthRequest } from '../middleware/auth'
+import { asyncHandler } from '../lib/asyncHandler'
 
 const router = Router()
 router.use(requireAuth)
 
-router.post('/upload-url', async (req: AuthRequest, res: Response) => {
+router.post('/upload-url', asyncHandler(async (req: AuthRequest, res: Response) => {
   const { roomId, encryptedName, encryptedSize, mimeType, iv, ttlSeconds } = z.object({
     roomId: z.string(),
     encryptedName: z.string(),
@@ -35,9 +36,9 @@ router.post('/upload-url', async (req: AuthRequest, res: Response) => {
   })
 
   res.json({ fileId: file.id, storageKey })
-})
+}))
 
-router.get('/:fileId', async (req: AuthRequest, res: Response) => {
+router.get('/:fileId', asyncHandler(async (req: AuthRequest, res: Response) => {
   const file = await prisma.file.findUnique({
     where: { id: req.params.fileId },
     include: { room: { include: { members: true } } },
@@ -47,6 +48,6 @@ router.get('/:fileId', async (req: AuthRequest, res: Response) => {
     res.status(403).json({ error: 'Forbidden' }); return
   }
   res.json(file)
-})
+}))
 
 export default router

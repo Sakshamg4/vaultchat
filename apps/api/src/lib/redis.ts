@@ -26,8 +26,9 @@ function memGet(key: string): number {
 function memIncr(key: string, ttlMs: number): number {
   const entry = memStore.get(key)
   if (!entry || entry.expires < Date.now()) {
-    memStore.set(key, { count: 1, expires: Date.now() + ttlMs })
-    return 1
+    const newCount = 1
+    memStore.set(key, { count: newCount, expires: Date.now() + ttlMs })
+    return newCount
   }
   entry.count++
   return entry.count

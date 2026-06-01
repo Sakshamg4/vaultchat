@@ -3,8 +3,9 @@ import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../lib/jwt'
-import { checkRateLimit, recordFailedLogin, clearFailedLogins, getLockout, blacklistToken } from '../lib/redis'
-import { authLimiter } from '../middleware/rateLimit'
+import { recordFailedLogin, clearFailedLogins, getLockout, blacklistToken } from '../lib/redis'
+import { loginLimiter, registerLimiter } from '../middleware/rateLimit'
+import { asyncHandler } from '../lib/asyncHandler'
 
 const router = Router()
 
@@ -28,7 +29,7 @@ function safeUser(user: { id: string; email: string; displayName: string; avatar
 }
 
 // Register
-router.post('/register', authLimiter, async (req: Request, res: Response) => {
+router.post('/register', registerLimiter, asyncHandler(async (req: Request, res: Response) => {
   const parsed = registerSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid input', details: parsed.error.flatten().fieldErrors })
@@ -36,16 +37,8 @@ router.post('/register', authLimiter, async (req: Request, res: Response) => {
   }
   const { email, password, displayName } = parsed.data
 
-  // IP-based registration rate limit
-  const { allowed } = await checkRateLimit(`reg:${req.ip}`, 3, 60 * 60 * 1000)
-  if (!allowed) {
-    res.status(429).json({ error: 'Too many registrations from this IP.' })
-    return
-  }
-
   const exists = await prisma.user.findUnique({ where: { email } })
   if (exists) {
-    // Don't leak whether email exists — just say success but don't create
     res.status(409).json({ error: 'Account creation failed. Check your details.' })
     return
   }
@@ -67,10 +60,10 @@ router.post('/register', authLimiter, async (req: Request, res: Response) => {
   })
 
   res.status(201).json({ token: accessToken, user: safeUser(user) })
-})
+}))
 
 // Login
-router.post('/login', authLimiter, async (req: Request, res: Response) => {
+router.post('/login', loginLimiter, asyncHandler(async (req: Request, res: Response) => {
   const parsed = loginSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(401).json({ error: 'Invalid email or password' })
@@ -87,13 +80,11 @@ router.post('/login', authLimiter, async (req: Request, res: Response) => {
 
   const user = await prisma.user.findUnique({ where: { email } })
 
-  // Always run bcrypt to prevent timing attacks (even if user not found)
   const hash = user?.passwordHash || '$2a$12$invalidhashfortimingnnnnnnnnnnnnnnnnnnnnnnnnn'
   const valid = await bcrypt.compare(password, hash)
 
   if (!user || !valid) {
     await recordFailedLogin(email)
-    // Generic error — never say "wrong password" or "email not found"
     res.status(401).json({ error: 'Invalid email or password' })
     return
   }
@@ -112,10 +103,10 @@ router.post('/login', authLimiter, async (req: Request, res: Response) => {
   })
 
   res.json({ token: accessToken, user: safeUser(user) })
-})
+}))
 
 // Refresh token
-router.post('/refresh', async (req: Request, res: Response) => {
+router.post('/refresh', asyncHandler(async (req: Request, res: Response) => {
   const token = req.cookies?.refreshToken
   if (!token) { res.status(401).json({ error: 'No refresh token' }); return }
   try {
@@ -123,7 +114,6 @@ router.post('/refresh', async (req: Request, res: Response) => {
     const user = await prisma.user.findUnique({ where: { id: payload.sub } })
     if (!user) { res.status(401).json({ error: 'User not found' }); return }
 
-    // Blacklist old refresh token
     if (payload.jti) await blacklistToken(payload.jti, 7 * 24 * 60 * 60)
 
     const accessToken = await signAccessToken({ sub: user.id, email: user.email, displayName: user.displayName })
@@ -140,24 +130,24 @@ router.post('/refresh', async (req: Request, res: Response) => {
   } catch {
     res.status(401).json({ error: 'Invalid refresh token' })
   }
-})
+}))
 
 // Logout
-router.post('/logout', async (req: Request, res: Response) => {
+router.post('/logout', asyncHandler(async (req: Request, res: Response) => {
   const auth = req.headers.authorization
   if (auth?.startsWith('Bearer ')) {
     try {
       const { verifyToken } = await import('../lib/jwt')
       const payload = await verifyToken(auth.slice(7))
-      if (payload.jti) await blacklistToken(payload.jti, 15 * 60) // 15min = access token TTL
+      if (payload.jti) await blacklistToken(payload.jti, 15 * 60)
     } catch {}
   }
   res.clearCookie('refreshToken', { path: '/api/auth' })
   res.json({ success: true })
-})
+}))
 
 // Me
-router.get('/me', async (req: Request, res: Response) => {
+router.get('/me', asyncHandler(async (req: Request, res: Response) => {
   const auth = req.headers.authorization
   if (!auth?.startsWith('Bearer ')) { res.status(401).json({ error: 'No token' }); return }
   try {
@@ -169,6 +159,6 @@ router.get('/me', async (req: Request, res: Response) => {
   } catch {
     res.status(401).json({ error: 'Invalid token' })
   }
-})
+}))
 
 export default router

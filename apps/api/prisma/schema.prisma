@@ -40,6 +40,8 @@ model Room {
   members  RoomMember[]
   messages Message[]
   files    File[]
+
+  @@index([expiresAt])
 }
 
 model RoomMember {
@@ -69,6 +71,9 @@ model Message {
   ttlExpiresAt DateTime?
   viewedAt     DateTime?
   createdAt    DateTime    @default(now())
+
+  @@index([roomId])
+  @@index([ttlExpiresAt, viewedAt])
 }
 
 model File {
@@ -85,6 +90,8 @@ model File {
   ttlSeconds    Int?
   ttlExpiresAt  DateTime?
   createdAt     DateTime @default(now())
+
+  @@index([ttlExpiresAt])
 }
 
 enum RoomStatus {

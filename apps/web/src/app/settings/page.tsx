@@ -17,7 +17,7 @@ const TTL_OPTIONS = [
 ]
 
 export default function SettingsPage() {
-  const { user, token, updateUser, clearAuth } = useAuthStore()
+  const { user, token, updateUser, clearAuth, _hasHydrated } = useAuthStore()
   const [defaultTtl, setDefaultTtl] = useState<number | null>(user?.defaultTtl ?? null)
   const [defaultOnetime, setDefaultOnetime] = useState(user?.defaultOnetime ?? false)
   const [saving, setSaving] = useState(false)
@@ -35,7 +35,11 @@ export default function SettingsPage() {
     finally { setSaving(false) }
   }
 
-  if (!user) return null
+  if (!_hasHydrated || !user) return (
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+    </div>
+  )
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
